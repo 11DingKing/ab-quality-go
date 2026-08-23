@@ -38,6 +38,9 @@ func (r *Runner) Tick(ctx context.Context, now time.Time) int {
 	tasks := []*Task{}
 	for _, task := range r.tasks {
 		if task.Enabled && !now.Before(task.NextRun) {
+			// Claim the next run while holding the registry lock so concurrent
+			// ticks cannot execute the same maintenance task twice.
+			task.NextRun = now.Add(task.Interval)
 			tasks = append(tasks, task)
 		}
 	}
@@ -47,7 +50,6 @@ func (r *Runner) Tick(ctx context.Context, now time.Time) int {
 		err := task.Run(ctx)
 		r.mu.Lock()
 		task.Runs++
-		task.NextRun = now.Add(task.Interval)
 		if err != nil {
 			task.LastError = err.Error()
 		}
