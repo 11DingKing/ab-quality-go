@@ -35,18 +35,20 @@ func (r *Runner) Add(task Task) bool {
 }
 func (r *Runner) Tick(ctx context.Context, now time.Time) int {
 	r.mu.Lock()
-	tasks := []*Task{}
+	claimed := []*Task{}
 	for _, task := range r.tasks {
 		if task.Enabled && !now.Before(task.NextRun) {
-			tasks = append(tasks, task)
+			// Claim the task now by advancing NextRun before releasing the lock,
+			// so a concurrent Tick cannot pick up the same due task and run it twice.
+			task.NextRun = now.Add(task.Interval)
+			claimed = append(claimed, task)
 		}
 	}
 	r.mu.Unlock()
 	ran := 0
-	for _, task := range tasks {
+	for _, task := range claimed {
 		err := task.Run(ctx)
 		r.mu.Lock()
-		task.NextRun = now.Add(task.Interval)
 		task.Runs++
 		if err != nil {
 			task.LastError = err.Error()
